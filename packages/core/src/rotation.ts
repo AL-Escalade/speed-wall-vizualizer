@@ -44,20 +44,23 @@ export function calculateHoldRotation(
   holdType: string,
   laneOffset: number = 0
 ): number {
-  // Get absolute positions (coordinates are already in ABC system)
-  const fromPos = getInsertPosition(positionPanel, position, laneOffset);
-  const toPos = getInsertPosition(orientationPanel, orientation, laneOffset);
+  return calculateRotationTowards(
+    getInsertPosition(positionPanel, position, laneOffset),
+    getInsertPosition(orientationPanel, orientation, laneOffset),
+    holdType
+  );
+}
 
-  // Calculate target angle (where the arrow should point)
-  const targetAngle = calculateAngle(fromPos, toPos);
+/**
+ * Calculate the rotation that points a hold at a target
+ * @param from - Hold insert, absolute position in mm
+ * @param to - Orientation target, absolute position in mm
+ * @param holdType - Type of hold (BIG, FOOT, etc.)
+ * @returns Rotation angle in degrees to apply to the SVG, in [-180, 180]
+ */
+export function calculateRotationTowards(from: Point, to: Point, holdType: string): number {
+  let rotation = calculateAngle(from, to) - getHoldDefaultOrientation(holdType);
 
-  // Get default orientation for this hold type from configuration
-  const defaultAngle = getHoldDefaultOrientation(holdType);
-
-  // Calculate rotation needed: how much to rotate from default to target
-  let rotation = targetAngle - defaultAngle;
-
-  // Normalize to -180 to 180
   while (rotation > 180) rotation -= 360;
   while (rotation < -180) rotation += 360;
 
@@ -82,4 +85,52 @@ export function calculateRotation(
   laneOffset: number = 0
 ): number {
   return calculateHoldRotation(panel, position, panel, orientation, holdType, laneOffset);
+}
+
+/** Distances closer than this (mm) are equal: insert coordinates are multiples of 62.5 mm */
+const AXIS_TOLERANCE = 1e-6;
+
+/** An insert ahead of the hold, measured against the orientation axis (mm) */
+interface AxisCandidate {
+  insert: Point;
+  /** Distance to the axis */
+  offAxis: number;
+  /** Distance from the unsnapped target, along the axis */
+  gap: number;
+  /** Distance from the hold, along the axis */
+  along: number;
+}
+
+/**
+ * Find the insert an orientation points at, so that an arrow always ends on an insert
+ * even when the route was moved onto the panel seams. Among the inserts ahead of
+ * `from`, picks the one nearest to the axis `from` → `through`, then nearest to
+ * `through`, then the farthest (the prolongation of the axis).
+ * @param from - Hold insert, absolute position in mm
+ * @param through - Orientation target before snapping, absolute position in mm
+ * @param inserts - Every insert of the wall (`getWallInserts`)
+ * @returns The chosen insert; `through` itself when it coincides with `from` or no insert lies ahead
+ */
+export function findOrientationInsert(from: Point, through: Point, inserts: Point[]): Point {
+  const length = Math.hypot(through.x - from.x, through.y - from.y);
+  if (length === 0) return through;
+  const ux = (through.x - from.x) / length;
+  const uy = (through.y - from.y) / length;
+
+  let best: AxisCandidate | undefined;
+  for (const insert of inserts) {
+    const rx = insert.x - from.x;
+    const ry = insert.y - from.y;
+    const along = rx * ux + ry * uy;
+    if (along <= AXIS_TOLERANCE) continue;
+    const candidate = { insert, offAxis: Math.abs(rx * uy - ry * ux), gap: Math.abs(along - length), along };
+    if (best === undefined || isCloserToAxis(candidate, best)) best = candidate;
+  }
+  return best?.insert ?? through;
+}
+
+function isCloserToAxis(a: AxisCandidate, b: AxisCandidate): boolean {
+  if (Math.abs(a.offAxis - b.offAxis) > AXIS_TOLERANCE) return a.offAxis < b.offAxis;
+  if (Math.abs(a.gap - b.gap) > AXIS_TOLERANCE) return a.gap < b.gap;
+  return a.along > b.along;
 }

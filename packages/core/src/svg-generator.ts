@@ -2,9 +2,9 @@
  * SVG Generator for speed climbing wall visualization
  */
 
-import { type Config, type Dimensions, type ArrowDirection, type ColumnSystem, type ComposedSmearingZone, type HoldSvgData, type LabelZone, type Point, DEFAULT_COLUMN_SYSTEM } from './types.js';
-import { GRID, PANEL, PANELS_PER_LANE, ROWS, PANEL_NUMBERS, getInsertPosition, getWallDimensions, getColumnsForSystem, parsePanelId } from './plate-grid.js';
-import { calculateHoldRotation } from './rotation.js';
+import { type Config, type Dimensions, type WallConfig, type ArrowDirection, type ColumnSystem, type ComposedSmearingZone, type HoldSvgData, type LabelZone, type Point, DEFAULT_COLUMN_SYSTEM } from './types.js';
+import { GRID, PANEL, PANELS_PER_LANE, ROWS, PANEL_NUMBERS, getInsertPosition, getWallDimensions, getWallInserts, getColumnsForSystem, parsePanelId } from './plate-grid.js';
+import { calculateRotationTowards, findOrientationInsert } from './rotation.js';
 import { loadHoldSvg, getHoldDimensions, getHoldDefaultOrientation, getHoldShowArrow } from './hold-svg-parser.js';
 import type { ComposedHold } from './route-composer.js';
 import { formatHoldLabel, type HoldLabelLanguage } from './hold-label.js';
@@ -283,17 +283,23 @@ interface HoldGeometry {
   /** Asset frame → wall frame: the same chain as `transform` */
   matrix: Matrix;
   transform: string;
-  /** Rotation from calculateHoldRotation (counterclockwise, wall y-up) */
+  /** Rotation from calculateRotationTowards (counterclockwise, wall y-up) */
   rotation: number;
   /** Insert position on the wall (SVG coordinates) */
   insert: Point;
+  /** Insert the hold points at (SVG coordinates) */
+  target: Point;
   labelZone: LabelZone | undefined;
 }
 
 /**
  * Compute where a hold lands on the wall
  */
-async function computeHoldGeometry(hold: ComposedHold, wallDimensions: Dimensions): Promise<HoldGeometry> {
+async function computeHoldGeometry(
+  hold: ComposedHold,
+  wallDimensions: Dimensions,
+  inserts: Point[]
+): Promise<HoldGeometry> {
   // Get hold dimensions from central configuration, with the hold scale factor
   const baseDimensions = getHoldDimensions(hold.type);
   const holdDimensions = {
@@ -303,14 +309,14 @@ async function computeHoldGeometry(hold: ComposedHold, wallDimensions: Dimension
 
   const svgData = await loadHoldSvg(hold.type);
 
-  // Calculate position (coordinates are already converted to ABC system by parseHold)
-  const pos = getInsertPosition(hold.panel, hold.position, hold.laneOffset);
-
-  // Apply anchor offset if present (already in mm)
-  if (hold.anchorOffset) {
-    pos.x += hold.anchorOffset.x;
-    pos.y += hold.anchorOffset.y;
-  }
+  // Coordinates are already converted to ABC system by parseHold
+  const pos = applyAnchorOffset(getInsertPosition(hold.panel, hold.position, hold.laneOffset), hold);
+  // Moving a route can land its orientation target on a panel seam, where there is no insert
+  const targetPos = findOrientationInsert(
+    pos,
+    applyAnchorOffset(getInsertPosition(hold.orientationPanel ?? hold.panel, hold.orientation, hold.laneOffset), hold),
+    inserts
+  );
 
   // Convert to SVG coordinates (Y is inverted)
   const svgX = pos.x;
@@ -322,17 +328,9 @@ async function computeHoldGeometry(hold: ComposedHold, wallDimensions: Dimension
     holdDimensions.height / svgData.viewBox.height
   );
 
-  // Calculate rotation (use orientation panel if specified, otherwise same as hold panel).
   // The SVG's embedded transform already positions the hold with its arrow in the
   // default orientation, which DEFAULT_ORIENTATIONS describes: no svgRotation compensation.
-  const rotation = calculateHoldRotation(
-    hold.panel,
-    hold.position,
-    hold.orientationPanel ?? hold.panel,
-    hold.orientation,
-    hold.type,
-    hold.laneOffset
-  );
+  const rotation = calculateRotationTowards(pos, targetPos, hold.type);
 
   // Translate to position, rotate around it (negated: SVG Y is inverted), scale,
   // then translate back by the insert center so the insert lands on the position
@@ -351,7 +349,20 @@ async function computeHoldGeometry(hold: ComposedHold, wallDimensions: Dimension
 
   const labelZone = svgData.labelZones[getArrowDirection(hold.type, rotation)] ?? svgData.labelZones['default'];
 
-  return { svgData, matrix, transform, rotation, insert: { x: svgX, y: svgY }, labelZone };
+  return {
+    svgData,
+    matrix,
+    transform,
+    rotation,
+    insert: { x: svgX, y: svgY },
+    target: { x: targetPos.x, y: wallDimensions.height - targetPos.y },
+    labelZone,
+  };
+}
+
+/** Shift a wall position by the anchor offset of the hold's segment, if any */
+function applyAnchorOffset(pos: Point, hold: ComposedHold): Point {
+  return hold.anchorOffset ? { x: pos.x + hold.anchorOffset.x, y: pos.y + hold.anchorOffset.y } : pos;
 }
 
 /**
@@ -359,11 +370,13 @@ async function computeHoldGeometry(hold: ComposedHold, wallDimensions: Dimension
  * Sequential is fine: loadHoldSvg reads from an in-memory cache and parseHoldSvg
  * is synchronous CPU work, so Promise.all would not parallelize anything in practice.
  */
-async function computeAllHoldGeometries(holds: ComposedHold[], wallDimensions: Dimensions): Promise<HoldGeometry[]> {
+async function computeAllHoldGeometries(holds: ComposedHold[], wall: WallConfig): Promise<HoldGeometry[]> {
+  const wallDimensions = getWallDimensions(wall.lanes, wall.panelsHeight);
+  const inserts = getWallInserts(wall.lanes, wall.panelsHeight);
   const geometries: HoldGeometry[] = [];
   for (const hold of holds) {
     // eslint-disable-next-line no-await-in-loop -- see the comment above: intentionally sequential
-    geometries.push(await computeHoldGeometry(hold, wallDimensions));
+    geometries.push(await computeHoldGeometry(hold, wallDimensions, inserts));
   }
   return geometries;
 }
@@ -371,12 +384,8 @@ async function computeAllHoldGeometries(holds: ComposedHold[], wallDimensions: D
 /**
  * Generate the SVG of a single hold and of its orientation arrow
  */
-function generateHold(
-  hold: ComposedHold,
-  geometry: HoldGeometry,
-  wallDimensions: Dimensions
-): { holdSvg: string; arrowSvg: string | null } {
-  const { svgData, transform, insert } = geometry;
+function generateHold(hold: ComposedHold, geometry: HoldGeometry): { holdSvg: string; arrowSvg: string | null } {
+  const { svgData, transform, insert, target } = geometry;
   const elements: string[] = [];
 
   // Colored path element (hold color already includes the route default from composeRoute)
@@ -399,16 +408,7 @@ function generateHold(
   // Arrow pointing to the target insert (if the hold type supports arrows)
   let arrowSvg: string | null = null;
   if (getHoldShowArrow(hold.type)) {
-    const targetPos = getInsertPosition(hold.orientationPanel ?? hold.panel, hold.orientation, hold.laneOffset);
-
-    // Same anchor offset as the hold: the arrow keeps its length and direction when the route moves
-    if (hold.anchorOffset) {
-      targetPos.x += hold.anchorOffset.x;
-      targetPos.y += hold.anchorOffset.y;
-    }
-
-    const targetSvgPos = { x: targetPos.x, y: wallDimensions.height - targetPos.y };
-    const arrowElements = generateArrowToTarget(insert, targetSvgPos, holdColor);
+    const arrowElements = generateArrowToTarget(insert, target, holdColor);
     if (arrowElements) {
       arrowSvg = arrowElements;
     }
@@ -554,7 +554,7 @@ export async function layoutLabels(
   smearingZones: ComposedSmearingZone[] = []
 ): Promise<{ holds: LabelPlacement[]; zones: ZoneLabelPlacement[] }> {
   const wallDimensions = getWallDimensions(config.wall.lanes, config.wall.panelsHeight);
-  const geometries = await computeAllHoldGeometries(holds, wallDimensions);
+  const geometries = await computeAllHoldGeometries(holds, config.wall);
   const showSmearingZones = options.showSmearingZones ?? DEFAULT_OPTIONS.showSmearingZones;
   return computeLayout(
     holds,
@@ -689,8 +689,8 @@ export async function generateSvg(
   parts.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${svgWidth}mm" height="${svgHeight}mm" viewBox="${-margin} ${-margin} ${svgWidth} ${svgHeight}">`);
 
   // Hold geometry first: rendering and label placement (zone labels included) share it
-  const geometries = await computeAllHoldGeometries(holds, wallDimensions);
-  const holdResults = holds.map((hold, index) => generateHold(hold, geometries[index], wallDimensions));
+  const geometries = await computeAllHoldGeometries(holds, config.wall);
+  const holdResults = holds.map((hold, index) => generateHold(hold, geometries[index]));
 
   // Hold labels placed first, exactly as if zones did not exist; zone labels
   // placed second and treat the placed hold-label boxes as fixed obstacles

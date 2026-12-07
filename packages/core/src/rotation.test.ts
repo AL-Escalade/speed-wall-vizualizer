@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { calculateAngle, calculateHoldRotation, calculateRotation } from './rotation.js';
+import { calculateAngle, calculateHoldRotation, calculateRotation, findOrientationInsert } from './rotation.js';
+import { getInsertPosition, getWallInserts } from './plate-grid.js';
+import type { Column, PanelNumber, PanelSide } from './types.js';
 
 describe('calculateAngle', () => {
   it('should return 0 for pointing right', () => {
@@ -134,5 +136,53 @@ describe('calculateRotation', () => {
     const shortResult = calculateRotation(panel, position, orientation, 'BIG');
 
     expect(shortResult).toBe(fullResult);
+  });
+});
+
+describe('findOrientationInsert', () => {
+  const inserts = getWallInserts(1, 2);
+  const at = (side: PanelSide, number: PanelNumber, column: Column, row: number) =>
+    getInsertPosition({ side, number }, { column, row });
+  const ROW = 125;
+
+  it('keeps a target that is already an insert', () => {
+    const from = at('SN', 1, 'E', 5);
+    const target = at('SN', 1, 'G', 6);
+    expect(findOrientationInsert(from, target, inserts)).toEqual(target);
+  });
+
+  it('pulls a target on the panel seam back to the nearest insert on the axis', () => {
+    const from = at('SN', 1, 'E', 9);
+    const seam = { x: from.x, y: from.y + 2 * ROW };
+    expect(findOrientationInsert(from, seam, inserts)).toEqual(at('SN', 1, 'E', 10));
+  });
+
+  it('pushes a target on the panel seam to the next panel when that insert is nearer', () => {
+    const from = at('SN', 1, 'E', 9);
+    const seam = { x: from.x, y: from.y + 3 * ROW };
+    expect(findOrientationInsert(from, seam, inserts)).toEqual(at('SN', 2, 'E', 1));
+  });
+
+  it('prefers the prolongation of the axis when two inserts are equally near', () => {
+    const from = at('SN', 1, 'E', 10);
+    const seam = { x: from.x, y: from.y + 1.5 * ROW };
+    expect(findOrientationInsert(from, seam, inserts)).toEqual(at('SN', 2, 'E', 1));
+  });
+
+  it('keeps a diagonal axis across the seam between SN and DX', () => {
+    const from = at('SN', 1, 'J', 3);
+    const seam = { x: from.x + 2 * ROW, y: from.y + 2 * ROW };
+    expect(findOrientationInsert(from, seam, inserts)).toEqual(at('DX', 1, 'A', 6));
+  });
+
+  it('falls back to the insert nearest to the axis when none lies on it', () => {
+    const from = at('SN', 2, 'E', 10);
+    const outside = { x: from.x + ROW, y: from.y + ROW };
+    expect(findOrientationInsert(from, outside, inserts)).toEqual(at('SN', 2, 'F', 10));
+  });
+
+  it('returns the target when it coincides with the hold', () => {
+    const from = at('SN', 1, 'E', 5);
+    expect(findOrientationInsert(from, from, inserts)).toBe(from);
   });
 });
