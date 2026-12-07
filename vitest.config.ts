@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
@@ -25,6 +26,11 @@ export default defineConfig({
           environment: 'jsdom',
           include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
           setupFiles: ['./src/test/setup.ts'],
+        },
+        resolve: {
+          alias: {
+            'virtual:pwa-register/react': fileURLToPath(new URL('./packages/web/src/test/pwa-register.ts', import.meta.url)),
+          },
         },
       },
     ],

@@ -12,3 +12,12 @@ RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
 RewriteRule ^(.*)$ /index.html [L,QSA]
+
+AddType application/manifest+json .webmanifest
+
+# The service worker decides when to update, so the browser must always revalidate it
+<IfModule mod_headers.c>
+    <FilesMatch "^(sw\.js|index\.html|manifest\.webmanifest)$">
+        Header set Cache-Control "no-cache"
+    </FilesMatch>
+</IfModule>

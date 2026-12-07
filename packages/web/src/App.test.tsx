@@ -45,6 +45,7 @@ vi.mock('@/components', () => ({
   Sidebar: () => <div data-testid="sidebar">Sidebar</div>,
   Viewer: () => <div data-testid="viewer">Viewer</div>,
   MobileNav: () => <div data-testid="mobile-nav">MobileNav</div>,
+  UpdatePrompt: () => null,
 }));
 
 describe('App', () => {
