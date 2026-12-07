@@ -1,5 +1,6 @@
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
+import { VitePWA } from 'vite-plugin-pwa'
 import { resolve } from 'path'
 
 // Plugin to inject the Liwan analytics script into index.html at build time.
@@ -53,6 +54,26 @@ export default defineConfig(({ command }) => ({
   plugins: [
     react(),
     liwanAnalytics(),
+    VitePWA({
+      registerType: 'prompt',
+      pwaAssets: {
+        image: 'public/favicon.svg',
+        preset: 'minimal-2023',
+      },
+      manifest: {
+        id: '/',
+        name: 'Voie Vitesse',
+        short_name: 'Voie Vitesse',
+        description: "Configurateur de couloirs d'escalade de vitesse",
+        lang: 'fr',
+        theme_color: '#1a1a2e',
+        background_color: '#ffffff',
+        display: 'standalone',
+      },
+      workbox: {
+        globPatterns: ['**/*.{js,css,html,svg,png,ico}'],
+      },
+    }),
     ...(command === 'serve' ? [corePackageReload()] : []),
   ],
   css: {

@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import { IntlProvider } from 'react-intl';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
-import { ErrorBoundary } from '@/components';
+import { ErrorBoundary, UpdatePrompt } from '@/components';
 import { MainLayout } from '@/components/layouts/MainLayout';
 import { SharedConfigLoader } from '@/components/layouts/SharedConfigLoader';
 import { PrintPage } from '@/pages';
@@ -35,6 +35,7 @@ function App() {
             <Route path={ROUTES.SHARE_PATTERN} element={<SharedConfigLoader />} />
           </Routes>
         </BrowserRouter>
+        <UpdatePrompt />
       </ErrorBoundary>
     </IntlProvider>
   );

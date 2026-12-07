@@ -154,5 +154,9 @@
   "language.fr": "Français",
   "language.de": "Deutsch",
   "language.it": "Italiano",
-  "language.en": "English"
+  "language.en": "English",
+
+  "update.available": "È disponibile una nuova versione.",
+  "update.reload": "Aggiorna",
+  "update.dismiss": "Più tardi"
 }
