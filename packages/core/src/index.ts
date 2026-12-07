@@ -100,6 +100,7 @@ export {
   PANEL_NUMBERS,
   PANELS_PER_LANE,
   getWallDimensions,
+  getWallInserts,
   getInsertPosition,
   parsePanelId,
   parseInsertPosition,
@@ -113,7 +114,7 @@ export {
 } from './plate-grid.js';
 
 // Rotation utilities
-export { calculateAngle, calculateHoldRotation, calculateRotation } from './rotation.js';
+export { calculateAngle, calculateHoldRotation, calculateRotation, calculateRotationTowards, findOrientationInsert } from './rotation.js';
 
 // Bundled assets (for browser compatibility)
 export { HOLD_SVG_CONTENT, HOLD_TYPES_CONFIG, getAvailableHoldTypes } from './bundled-assets.js';

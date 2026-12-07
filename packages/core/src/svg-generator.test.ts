@@ -295,6 +295,41 @@ describe('generateSvg', () => {
     expect(svg).toContain('transform=');
   });
 
+  it('should point a moved hold and its arrow at an insert, not at the panel seam', async () => {
+    // F8 → F10 moved up one row: the target lands on the seam, F10 is the nearest insert on the axis
+    const movedHold: ComposedHold = {
+      ...basicHold,
+      type: 'FOOT',
+      position: { column: 'F', row: 8 },
+      orientation: { column: 'F', row: 10 },
+      anchorOffset: { x: 0, y: 125 },
+    };
+    const svg = await generateSvg(basicConfig, [movedHold], { showArrow: true });
+
+    const insertF10 = { x: 750, y: 3000 - (187.5 + 9 * 125) };
+    const circle = /<circle cx="([^"]+)" cy="([^"]+)" r="15"/.exec(svg);
+    expect(circle && { x: Number(circle[1]), y: Number(circle[2]) }).toEqual(insertF10);
+  });
+
+  it('should rotate a hold toward the insert its arrow ends on', async () => {
+    // E9 → F10 moved up one row: the target leaves the wall, F10 beside the hold is nearest to the axis
+    const movedHold: ComposedHold = {
+      ...basicHold,
+      type: 'FOOT',
+      panel: { side: 'SN', number: 2 },
+      position: { column: 'E', row: 9 },
+      orientation: { column: 'F', row: 10 },
+      anchorOffset: { x: 0, y: 125 },
+    };
+    const svg = await generateSvg(basicConfig, [movedHold], { showArrow: true });
+
+    const circle = /<circle cx="([^"]+)" cy="([^"]+)" r="15"/.exec(svg);
+    expect(circle && { x: Number(circle[1]), y: Number(circle[2]) }).toEqual({ x: 750, y: 187.5 });
+    // FOOT points left by default: pointing right is a half turn
+    expect(svg).toMatch(/class="hold"/);
+    expect(/rotate\((-?\d+(?:\.\d+)?)\)/.exec(svg)?.[1]).toBe('180');
+  });
+
   it('should handle cross-panel orientation', async () => {
     const crossPanelHold: ComposedHold = {
       ...basicHold,

@@ -169,6 +169,28 @@ export function getInsertPosition(
 }
 
 /**
+ * Get every insert of the wall
+ * @param lanes - Number of lanes
+ * @param panelsHeight - Number of panels in height
+ * @returns Absolute positions in mm
+ */
+export function getWallInserts(lanes: number, panelsHeight: number): Point[] {
+  const inserts: Point[] = [];
+  for (let lane = 0; lane < lanes; lane++) {
+    for (const side of PANEL_SIDES) {
+      for (const number of PANEL_NUMBERS.slice(0, panelsHeight)) {
+        for (const column of COLUMNS) {
+          for (const row of ROWS) {
+            inserts.push(getInsertPosition({ side, number }, { column, row }, lane));
+          }
+        }
+      }
+    }
+  }
+  return inserts;
+}
+
+/**
  * Resolves an anchor column (including virtual positions) to a grid index.
  * Returns -1 for BEFORE_FIRST ('A-1'), COLUMNS_PER_PANEL for AFTER_LAST ('K+1'),
  * and delegates to getColumnIndex for physical columns.
