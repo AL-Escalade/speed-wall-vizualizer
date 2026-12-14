@@ -81,12 +81,13 @@ The optional trailing tokens can appear in any order.
 
 ### Orientation Arrows
 
-An orientation target always resolves to an insert (`findOrientationInsert`,
-`rotation.ts`): moving a segment with an anchor can land it on a panel or lane
-seam, or off the wall. Among the inserts ahead of the hold, the one nearest the
-axis wins, then the one nearest the raw target, then the farther one. The hold's
-rotation and its arrow both use that insert, so they never disagree; a hold
-itself sitting on a seam has no insert on its axis and turns toward the nearest one.
+For a hold on an insert, the orientation target resolves to an insert
+(`findOrientationInsert`, `rotation.ts`): moving a segment with an anchor can
+land it on a panel or lane seam, or off the wall. Among the inserts ahead of the
+hold, the one nearest the axis wins, then the one nearest the raw target, then
+the farther one. The hold's rotation and its arrow both use that insert, so they
+never disagree. A hold itself moved onto a seam keeps its raw target: no insert
+lies on its axis, and snapping would turn it away from the route's direction.
 
 ### Hold Colors
 

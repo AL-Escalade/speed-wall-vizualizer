@@ -106,14 +106,15 @@ interface AxisCandidate {
  * even when the route was moved onto the panel seams. Among the inserts ahead of
  * `from`, picks the one nearest to the axis `from` → `through`, then nearest to
  * `through`, then the farthest (the prolongation of the axis).
- * @param from - Hold insert, absolute position in mm
+ * @param from - Hold position, absolute in mm
  * @param through - Orientation target before snapping, absolute position in mm
  * @param inserts - Every insert of the wall (`getWallInserts`)
- * @returns The chosen insert; `through` itself when it coincides with `from` or no insert lies ahead
+ * @returns The chosen insert; `through` itself when it coincides with `from`, when no insert
+ * lies ahead, or when `from` is not an insert: a hold moved onto a seam keeps its route direction
  */
 export function findOrientationInsert(from: Point, through: Point, inserts: Point[]): Point {
   const length = Math.hypot(through.x - from.x, through.y - from.y);
-  if (length === 0) return through;
+  if (length === 0 || !inserts.some((insert) => isSamePoint(insert, from))) return through;
   const ux = (through.x - from.x) / length;
   const uy = (through.y - from.y) / length;
 
@@ -127,6 +128,10 @@ export function findOrientationInsert(from: Point, through: Point, inserts: Poin
     if (best === undefined || isCloserToAxis(candidate, best)) best = candidate;
   }
   return best?.insert ?? through;
+}
+
+function isSamePoint(a: Point, b: Point): boolean {
+  return Math.abs(a.x - b.x) <= AXIS_TOLERANCE && Math.abs(a.y - b.y) <= AXIS_TOLERANCE;
 }
 
 function isCloserToAxis(a: AxisCandidate, b: AxisCandidate): boolean {
