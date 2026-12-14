@@ -181,6 +181,12 @@ describe('findOrientationInsert', () => {
     expect(findOrientationInsert(from, outside, inserts)).toEqual(at('SN', 2, 'F', 10));
   });
 
+  it('keeps the route direction of a hold moved onto the seam between SN and DX', () => {
+    const from = { x: at('SN', 1, 'K', 5).x + ROW, y: at('SN', 1, 'K', 5).y };
+    const target = { x: from.x, y: from.y + 2 * ROW };
+    expect(findOrientationInsert(from, target, inserts)).toEqual(target);
+  });
+
   it('returns the target when it coincides with the hold', () => {
     const from = at('SN', 1, 'E', 5);
     expect(findOrientationInsert(from, from, inserts)).toBe(from);
