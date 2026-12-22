@@ -4,5 +4,4 @@ dist/
 .DS_Store
 /coverage
 *.tsbuildinfo
-.serena/cache
 .claude/settings.local.json
