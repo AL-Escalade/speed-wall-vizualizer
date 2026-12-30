@@ -43,7 +43,17 @@ interface Layout {
   zonePlacements: ZoneLabelPlacement[];
 }
 
-async function layout(config: Config, fontSize: number): Promise<Layout> {
+const layouts = new Map<string, Promise<Layout>>();
+
+/** Cached because placement is slow under coverage: tests share the result, never mutate it */
+function layout(config: Config, fontSize: number): Promise<Layout> {
+  const key = JSON.stringify([config, fontSize]);
+  const cached = layouts.get(key) ?? computeLayout(config, fontSize);
+  layouts.set(key, cached);
+  return cached;
+}
+
+async function computeLayout(config: Config, fontSize: number): Promise<Layout> {
   const holds = composeAllRoutes(config.routes, routes);
   const zones = composeAllSmearingZones(config.routes, routes, holds);
   const { holds: placements, zones: zonePlacements } = await layoutLabels(
@@ -191,7 +201,7 @@ describe('hold label placement on the reference routes', () => {
 });
 
 describe('the wall edge as an obstacle, across every reference plan', () => {
-  const routeNames = getAvailableRouteNames();
+  const combos = getAvailableRouteNames().flatMap((source) => FONT_SIZES.map((fontSize) => ({ source, fontSize })));
   const CORNER_TOLERANCE = 1e-6;
 
   /**
@@ -216,42 +226,36 @@ describe('the wall edge as an obstacle, across every reference plan', () => {
     }
   }
 
-  it('keeps every hold and zone label box inside the wall, fallback included, for every plan alone on a 1-lane wall, with its zones, at 40/120/200px', async () => {
-    const combos = routeNames.flatMap((source) => FONT_SIZES.map((fontSize) => ({ source, fontSize })));
+  /** The plan alone on a 1-lane wall, with its zones */
+  function planAlone(source: string): Config {
+    return { wall: { lanes: 1, panelsHeight: 10 }, routes: [{ segments: [{ source, laneOffset: 0 }] }] };
+  }
 
-    const results = await Promise.all(
-      combos.map(async ({ source, fontSize }) => {
-        const config: Config = {
-          wall: { lanes: 1, panelsHeight: 10 },
-          routes: [{ segments: [{ source, laneOffset: 0 }] }],
-        };
-        const wall = getWallDimensions(config.wall.lanes, config.wall.panelsHeight);
-        const { placements, zonePlacements } = await layout(config, fontSize);
-        let fallbacks = 0;
+  it.each(combos)('keeps every hold and zone label box of $source inside the wall at $fontSize px, fallback included', async ({ source, fontSize }) => {
+    const config = planAlone(source);
+    const wall = getWallDimensions(config.wall.lanes, config.wall.panelsHeight);
+    const { placements, zonePlacements } = await layout(config, fontSize);
+    expect(placements.length).toBeGreaterThan(0);
 
-        for (const placement of placements) {
-          if (placement.fallback) fallbacks++;
-          assertInsideWall(
-            `${source}@${fontSize}px hold "${placement.text}"`,
-            labelBox(placement.center, placement.width, placement.height, placement.angle),
-            wall
-          );
-        }
+    for (const placement of placements) {
+      assertInsideWall(
+        `hold "${placement.text}"`,
+        labelBox(placement.center, placement.width, placement.height, placement.angle),
+        wall
+      );
+    }
+    for (const zone of zonePlacements) {
+      assertInsideWall(`zone "${zone.text}"`, labelBox(zone.center, zone.width, zone.height, 0), wall);
+    }
+  });
 
-        for (const zone of zonePlacements) {
-          if (zone.fallback) fallbacks++;
-          assertInsideWall(
-            `${source}@${fontSize}px zone "${zone.text}"`,
-            labelBox(zone.center, zone.width, zone.height, 0),
-            wall
-          );
-        }
-
-        return { source, fontSize, fallbacks };
-      })
-    );
-
-    const totalFallbacks = results.reduce((sum, result) => sum + result.fallbacks, 0);
-    expect(totalFallbacks).toBeLessThanOrEqual(TOTAL_FALLBACK_CEILING);
+  it('stays under the fallback ceiling over all plans and sizes', async () => {
+    let fallbacks = 0;
+    for (const { source, fontSize } of combos) {
+      // eslint-disable-next-line no-await-in-loop -- synchronous CPU work: nothing to parallelize
+      const { placements, zonePlacements } = await layout(planAlone(source), fontSize);
+      fallbacks += [...placements, ...zonePlacements].filter((placement) => placement.fallback).length;
+    }
+    expect(fallbacks).toBeLessThanOrEqual(TOTAL_FALLBACK_CEILING);
   });
 });

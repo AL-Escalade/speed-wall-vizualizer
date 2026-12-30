@@ -69,9 +69,9 @@ export function clipPolygon(subject: Point[], convexClip: Point[]): Point[] {
     const input = output;
     output = [];
     let previous = input[input.length - 1];
+    let previousInside = cross(a, b, previous) >= 0;
     for (const current of input) {
       const currentInside = cross(a, b, current) >= 0;
-      const previousInside = cross(a, b, previous) >= 0;
       if (currentInside) {
         if (!previousInside) output.push(intersect(previous, current, a, b));
         output.push(current);
@@ -79,6 +79,7 @@ export function clipPolygon(subject: Point[], convexClip: Point[]): Point[] {
         output.push(intersect(previous, current, a, b));
       }
       previous = current;
+      previousInside = currentInside;
     }
   }
   return output;
